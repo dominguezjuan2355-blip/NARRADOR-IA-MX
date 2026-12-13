@@ -29,3 +29,5 @@ El MVP detecta cambios de marcador mediante OCR. Todavía no identifica de forma
 
 ## Requisitos
 Android 8.0+, conexión a internet para descargar dependencias durante la compilación. El análisis OCR se ejecuta localmente.
+
+Build workflow: Android SDK setup installs platform-tools explicitly.
