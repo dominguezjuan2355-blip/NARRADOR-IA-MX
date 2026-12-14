@@ -8,6 +8,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
+import android.net.Uri
+import android.provider.Settings
 
 class MainActivity : Activity() {
     private val captureRequest = 4107
@@ -24,7 +26,7 @@ class MainActivity : Activity() {
             textSize = 25f; setTextColor(Color.WHITE)
         }
         val subtitle = TextView(this).apply {
-            text = "Dos comentaristas • Narración automática"
+            text = "Dos comentaristas hombres • Control flotante sobre FC Mobile"
             textSize = 15f; setTextColor(Color.LTGRAY); setPadding(0, 14, 0, 28)
         }
         status = TextView(this).apply {
