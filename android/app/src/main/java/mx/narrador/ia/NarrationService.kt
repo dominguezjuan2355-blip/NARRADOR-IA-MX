@@ -4,6 +4,13 @@ import android.app.*
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
+import android.widget.Button
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -27,6 +34,7 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_DATA = "resultData"
         private const val CHANNEL = "narrator_channel"
+        const val ACTION_TOGGLE_VOICE = "mx.narrador.TOGGLE_VOICE"
     }
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
@@ -36,6 +44,9 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
     private var lastSpokenAt = 0L
     private var narratorOne = true
     private var busy = false
+    private var narrationEnabled = true
+    private var floatingButton: Button? = null
+    private var windowManager: WindowManager? = null
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     override fun onCreate() {
@@ -46,6 +57,7 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopCapture(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_TOGGLE_VOICE) { narrationEnabled = !narrationEnabled; updateFloatingButton(); if (!narrationEnabled) tts?.stop(); return START_NOT_STICKY }
         if (intent?.action == ACTION_START) {
             startForeground(7, notification("Analizando el marcador de FC Mobile"))
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
@@ -67,12 +79,44 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
                 if (!busy) { busy = true; analyze(image) } else image.close()
             }, null)
-            display = projection?.createVirtualDisplay("OaxacaNarrator", width, height, metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopCapture(); stopSelf() }
             }, null)
+            display = projection?.createVirtualDisplay("OaxacaNarrator", width, height, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
+            showFloatingButton()
         } catch (_: Exception) { stopSelf() }
+    }
+
+    private fun showFloatingButton() {
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val button = Button(this).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(18, 8, 18, 8)
+            background = GradientDrawable().apply { setColor(Color.rgb(22, 125, 86)); cornerRadius = 48f }
+            setOnClickListener {
+                narrationEnabled = !narrationEnabled
+                if (!narrationEnabled) tts?.stop()
+                updateFloatingButton()
+            }
+            setOnLongClickListener { stopCapture(); stopSelf(); true }
+        }
+        floatingButton = button
+        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_APPLICATION_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 18; y = 180
+        }
+        try { windowManager?.addView(button, params); updateFloatingButton() } catch (_: Exception) { floatingButton = null }
+    }
+
+    private fun updateFloatingButton() {
+        floatingButton?.apply {
+            text = if (narrationEnabled) "● NARRACIÓN ON" else "Ⅱ NARRACIÓN OFF"
+            (background as? GradientDrawable)?.setColor(if (narrationEnabled) Color.rgb(22,125,86) else Color.rgb(90,90,90))
+        }
     }
 
     private fun analyze(image: Image) {
@@ -93,6 +137,7 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun detectScore(text: String) {
+        if (!narrationEnabled) return
         val pattern = Pattern.compile("(?<!\\d)([0-9])\\s*[-:]\\s*([0-9])(?!\\d)")
         val matcher = pattern.matcher(text)
         if (!matcher.find()) return
@@ -123,7 +168,7 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
             engine.setPitch(1.12f); engine.setSpeechRate(1.08f)
             engine.speak(text, TextToSpeech.QUEUE_ADD, null, id)
         } else {
-            engine.setPitch(0.91f); engine.setSpeechRate(0.96f)
+            engine.setPitch(0.82f); engine.setSpeechRate(0.94f)
             engine.speak("¡Qué partido! $text", TextToSpeech.QUEUE_ADD, null, id)
         }
         narratorOne = !narratorOne
@@ -134,6 +179,9 @@ class NarrationService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopCapture() {
+        try { floatingButton?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        floatingButton = null
+        windowManager = null
         try { display?.release() } catch (_: Exception) {}
         display = null
         try { reader?.close() } catch (_: Exception) {}
